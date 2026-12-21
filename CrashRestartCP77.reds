@@ -1,4 +1,4 @@
-// CrashRestart.dll
+// CrashRestartCP77.dll
 native func SetSessionActive(active: Bool) -> Void
 
 @wrapMethod(PlayerPuppet)
