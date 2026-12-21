@@ -3,8 +3,9 @@ native func SetSessionActive(active: Bool) -> Void
 
 @wrapMethod(PlayerPuppet)
 protected cb func OnGameAttached() -> Bool {
+  let result = wrappedMethod();
   SetSessionActive(false);
-  return wrappedMethod();
+  return result;
 }
 
 @wrapMethod(PlayerPuppet)
