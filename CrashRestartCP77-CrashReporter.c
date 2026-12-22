@@ -2,6 +2,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "d3d9.pragmas"
+
 #define __UNUSED__(x) (void)(x)
 
 static void Relaunch(HINSTANCE h);
@@ -9,6 +11,10 @@ static void Relaunch(HINSTANCE h);
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID _lpvoid) {
   __UNUSED__(_lpvoid);
   
+  if (reason == DLL_PROCESS_ATTACH) {
+    DisableThreadLibraryCalls(h);
+  }
+
   if (reason == DLL_PROCESS_DETACH) {
     Relaunch(h);
   }
