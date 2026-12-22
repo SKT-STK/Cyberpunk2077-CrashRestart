@@ -34,6 +34,8 @@ build: _setup
       {{ NAME2 }}.c \
       /link /DYNAMICBASE /NXCOMPAT
   just _cleanup
+  if exist out\CrashRestart.zip del /Q out\CrashRestart.zip
+  powershell -Command "Compress-Archive -Path 'out\\*' -DestinationPath 'out\\CrashRestart.zip' -CompressionLevel NoCompression"
 
 crash:
   if not exist build mkdir build
