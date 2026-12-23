@@ -1,18 +1,24 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
-#include <RED4ext/RED4ext.hpp>
 #include <windows.h>
+#include <RED4ext/RED4ext.hpp>
 
 #pragma comment(lib, "User32.lib")
 
 #define __UNUSED__(x) (void)(x)
 
-static WCHAR exePath[MAX_PATH];
-static WCHAR dirPath[MAX_PATH];
-static WCHAR filePath[MAX_PATH];
-static WCHAR cmdBuf[32770];
+namespace {
+WCHAR exePath[MAX_PATH];
+WCHAR dirPath[MAX_PATH];
+WCHAR filePath[MAX_PATH];
+WCHAR cmdBuf[32770];
 
-static void InitPaths() {
+WNDPROC originalProc;
+
+std::atomic<bool> g_bindEnabled{false};
+std::atomic<uint32_t> g_bind{VK_DECIMAL};
+
+void InitPaths() {
   GetModuleFileNameW(NULL, exePath, MAX_PATH);
   wcscpy_s(dirPath, ARRAYSIZE(dirPath), exePath);
   WCHAR* slash = wcsrchr(dirPath, L'\\');
@@ -21,7 +27,7 @@ static void InitPaths() {
   wcscat_s(filePath, ARRAYSIZE(filePath), L"\\CrashRestartCP77.txt");
 }
 
-static void WriteState(int restart) {
+void WriteState(int restart) {
   if (!restart && GetFileAttributesW(filePath) == INVALID_FILE_ATTRIBUTES) return;
 
   cmdBuf[0] = L'"';
@@ -37,7 +43,7 @@ static void WriteState(int restart) {
   WritePrivateProfileStringW(L"CrashRestartCP77", L"restart", restartStr, filePath);
 }
 
-static void SetSessionActive(RED4ext::IScriptable* _ctx, RED4ext::CStackFrame* frame, void* _out, int64_t _type) {
+void SetSessionActive(RED4ext::IScriptable* _ctx, RED4ext::CStackFrame* frame, void* _out, int64_t _type) {
   __UNUSED__(_ctx);
   __UNUSED__(_out);
   __UNUSED__(_type);
@@ -48,13 +54,66 @@ static void SetSessionActive(RED4ext::IScriptable* _ctx, RED4ext::CStackFrame* f
   WriteState(active ? 1 : 0);
 }
 
-static void RegisterTypes() {}
+void SetBind(RED4ext::IScriptable* _ctx, RED4ext::CStackFrame* frame, void* _out, int64_t _type) {
+  __UNUSED__(_ctx);
+  __UNUSED__(_out);
+  __UNUSED__(_type);
 
-static void PostRegisterTypes() {
-  RED4ext::CGlobalFunction* func = RED4ext::CGlobalFunction::Create("SetSessionActive", "SetSessionActive", &SetSessionActive);
+  bool enabled = false;
+  int32_t bind = VK_DECIMAL;
+  RED4ext::GetParameter(frame, &enabled);
+  RED4ext::GetParameter(frame, &bind);
+  (*frame).code++;
+  g_bindEnabled.store(enabled, std::memory_order_relaxed);
+  g_bind.store(bind, std::memory_order_relaxed);
+}
+
+void RegisterTypes() {}
+
+void Register(const char* name, RED4ext::ScriptingFunction_t<void*> handler, const char** type, const char** param, size_t nParams) {
+  auto func = RED4ext::CGlobalFunction::Create(name, name, handler);
   (*func).flags = {.isNative = true, .isStatic = true};
-  func->AddParam("Bool", "active");
+  for (size_t i = 0; i < nParams; ++i)
+    func->AddParam(type[i], param[i]);
   RED4ext::CRTTISystem::Get()->RegisterFunction(func);
+}
+
+void PostRegisterTypes() {
+  const char* SetSessionActive_Types[] = { "Bool" };
+  const char* SetSessionActive_Params[] = { "active" };
+  const char* SetBind_Types[] = { "Bool", "Int32" };
+  const char* SetBind_Params[] = { "enabled", "key" };
+
+  Register("CrashRestart_SetSessionActive", &SetSessionActive, SetSessionActive_Types, SetSessionActive_Params, 1);
+  Register("CrashRestart_SetBind", &SetBind, SetBind_Types, SetBind_Params, 2);
+}
+
+LRESULT CALLBACK _DllMain_Attach_HookedProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+  if (g_bindEnabled.load(std::memory_order_relaxed) && msg == WM_KEYDOWN && (int)wParam == g_bind.load(std::memory_order_relaxed)) {
+    *(volatile int*)nullptr = 0; // kaboom? yes Rico, kaboom
+  }
+
+  return CallWindowProcW(originalProc, hwnd, msg, wParam, lParam);
+}
+
+DWORD WINAPI _DllMain_Attach(LPVOID _lpvoid) {
+  __UNUSED__(_lpvoid);
+
+  HWND hwnd = nullptr;
+  DWORD pid = 0;
+  while (pid != GetCurrentProcessId()) {
+    hwnd = FindWindowExW(nullptr, hwnd, L"W2ViewportClass", nullptr);
+    if (!hwnd)
+      Sleep(100);
+    else
+      GetWindowThreadProcessId(hwnd, &pid);
+  }
+
+  originalProc = (WNDPROC)GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+  SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)_DllMain_Attach_HookedProc);
+
+  return 0;
+}
 }
 
 RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle _handle, RED4ext::v1::EMainReason reason, const RED4ext::v1::Sdk* _sdk) {
@@ -82,4 +141,15 @@ RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info) {
 
 RED4EXT_C_EXPORT uint32_t RED4EXT_CALL Supports() {
   return RED4EXT_API_VERSION_1;
+}
+
+BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID _lpvoid) {
+  __UNUSED__(_lpvoid);
+  
+  if (reason == DLL_PROCESS_ATTACH) {
+    DisableThreadLibraryCalls(h);
+    CloseHandle(CreateThread(nullptr, 0, _DllMain_Attach, nullptr, 0, nullptr));
+  }
+  
+  return TRUE;
 }

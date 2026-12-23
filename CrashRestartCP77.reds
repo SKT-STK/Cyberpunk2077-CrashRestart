@@ -1,10 +1,12 @@
+// CET Native Settings UI CrashRestartCP77.dll
+native func CrashRestart_SetBind(enabled: Bool, key: Int32) -> Void
 // CrashRestartCP77.dll
-native func SetSessionActive(active: Bool) -> Void
+native func CrashRestart_SetSessionActive(active: Bool) -> Void
 
 @wrapMethod(PlayerPuppet)
 protected cb func OnGameAttached() -> Bool {
   let result = wrappedMethod();
-  SetSessionActive(false);
+  CrashRestart_SetSessionActive(false);
   return result;
 }
 
@@ -12,7 +14,7 @@ protected cb func OnGameAttached() -> Bool {
 protected cb func OnMakePlayerVisibleAfterSpawn(evt: ref<EndGracePeriodAfterSpawn>) -> Bool {
   let result = wrappedMethod(evt);
   if !GameInstance.GetSystemRequestsHandler().IsPreGame() {
-    SetSessionActive(true);
+    CrashRestart_SetSessionActive(true);
   }
   return result;
 }
